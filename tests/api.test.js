@@ -4,8 +4,7 @@ const mongoose = require('mongoose');
 const { MongoMemoryReplSet } = require('mongodb-memory-server');
 const app = require('../src/app');
 const { connect, disconnect } = require('../src/db');
-const { startReservationJob } = require('../src/reservationJob');
-const { releaseExpiredOrders } = require('../src/services/orderService');
+const { releaseExpiredOrders } = require('../src/controllers/orderController');
 const Batch = require('../src/models/Batch');
 const Order = require('../src/models/Order');
 const LedgerEntry = require('../src/models/LedgerEntry');
@@ -118,6 +117,30 @@ test('order takes the batch that expires first and splits across batches', async
   await assertLedgerMatches();
 });
 
+test('order uses only the first batch when it is enough', async () => {
+  const later = await addBatch();
+  const sooner = await addBatch({ harvestedAt: new Date(Date.now() - 5 * HOUR).toISOString() });
+  const { body } = await order({ grams: 10000 });
+  assert.deepEqual(body.lines.map((l) => l.batchId), [sooner]);
+  assert.equal(await remaining(later), 10000);
+});
+
+test('confirm and release at the same time: only one wins', async () => {
+  const id = await addBatch();
+  for (let i = 0; i < 10; i += 1) {
+    const { orderId } = (await order()).body;
+    await Order.updateOne({ _id: orderId }, { reservedUntil: new Date(Date.now() + 15) });
+    await Promise.all([
+      call('POST', `/orders/${orderId}/confirm`),
+      new Promise((resolve) => setTimeout(resolve, 16)).then(releaseExpiredOrders),
+    ]);
+    const types = (await LedgerEntry.find({ orderId })).map((e) => e.type);
+    assert.equal(types.length, 2, types.join());
+  }
+  assert.ok((await remaining(id)) >= 0);
+  await assertLedgerMatches();
+});
+
 test('grades are never mixed', async () => {
   const gradeB = await addBatch({ grade: 'B' });
   assert.equal((await order({ grade: 'A' })).status, 409);
@@ -214,8 +237,8 @@ test('confirm works, and confirming twice changes nothing', async () => {
   assert.equal(await LedgerEntry.countDocuments({ type: 'CONFIRMED' }), 1);
 
   await makeOverdue(orderId);
-  assert.equal(await releaseExpiredOrders(), 0, 'confirmed orders are never released');
-  assert.equal(await remaining(id), 9000);
+  await releaseExpiredOrders();
+  assert.equal(await remaining(id), 9000, 'confirmed orders are never released');
   await assertLedgerMatches();
 });
 
@@ -232,17 +255,13 @@ test('late confirm gives 410 and returns the stock', async () => {
   await assertLedgerMatches();
 });
 
-test('job releases overdue orders found in the database at startup', async () => {
+test('overdue orders are released and give their stock back', async () => {
   const id = await addBatch();
   const overdue = (await order()).body.orderId;
   await order();
   await makeOverdue(overdue);
 
-  const stop = startReservationJob();
-  for (let i = 0; i < 50 && (await remaining(id)) !== 9000; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  stop();
+  await releaseExpiredOrders();
   assert.equal(await remaining(id), 9000); // only the overdue one
   assert.equal((await Order.findById(overdue)).status, 'EXPIRED');
   await assertLedgerMatches();

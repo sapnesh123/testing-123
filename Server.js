@@ -1,31 +1,28 @@
 const config = require('./src/config');
 const app = require('./src/app');
-const { connect, disconnect } = require('./src/db');
-const { startReservationJob } = require('./src/reservationJob');
+const { connect } = require('./src/db');
+const { releaseExpiredOrders } = require('./src/controllers/orderController');
 
-async function main() {
-  await connect(config.mongoUri);
-  const stopJob = startReservationJob();
-  const server = app.listen(config.port, (err) => {
-    if (err) {
-      console.error('Could not start:', err.message);
-      process.exit(1);
-    }
-    console.log(`API listening on http://localhost:${config.port}`);
-  });
-
-  const shutdown = () => {
-    stopJob();
-    server.close(async () => {
-      await disconnect();
-      process.exit(0);
-    });
-  };
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+// Runs now, and again 5 seconds after each run is finished.
+async function releaseJob() {
+  try {
+    await releaseExpiredOrders();
+  } catch (err) {
+    console.error('Release job failed:', err);
+  }
+  setTimeout(releaseJob, 5000);
 }
 
-main().catch((err) => {
+async function start() {
+  await connect(config.mongoUri);
+  releaseJob();
+  app.listen(config.port, (err) => {
+    if (err) throw err;
+    console.log(`API running on http://localhost:${config.port}`);
+  });
+}
+
+start().catch((err) => {
   console.error('Could not start:', err.message);
   process.exit(1);
 });

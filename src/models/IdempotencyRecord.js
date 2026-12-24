@@ -4,7 +4,7 @@ const idempotencySchema = new mongoose.Schema(
   {
     distributorId: { type: String, required: true },
     key: { type: String, required: true },
-    requestHash: { type: String, required: true },
+    requestBody: { type: String, required: true },
     responseStatus: { type: Number, required: true },
     responseBody: { type: Object, required: true },
   },
