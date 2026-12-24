@@ -1,16 +1,10 @@
-const { inTransaction } = require('../db');
 const Batch = require('../models/Batch');
 const LedgerEntry = require('../models/LedgerEntry');
 
 // GET /reconcile
 async function reconcile(req, res) {
-  // One transaction, so both reads show the same moment.
-  // Otherwise an order placed between them would look like a mismatch.
-  const { batches, entries } = await inTransaction(async (session) => {
-    const batches = await Batch.find().session(session);
-    const entries = await LedgerEntry.find().session(session).lean();
-    return { batches, entries };
-  });
+  const batches = await Batch.find();
+  const entries = await LedgerEntry.find().lean();
 
   // Stock according to the ledger: { batchId: grams }
   const ledgerStock = {};

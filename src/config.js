@@ -2,7 +2,7 @@ module.exports = {
   port: process.env.PORT || 3000,
   mongoUri:
     process.env.MONGODB_URI ||
-    'mongodb://127.0.0.1:27018/perishable_stock?replicaSet=rs0',
+    'mongodb://127.0.0.1:27017/perishable_stock',
 
   reservationMinutes: 15,
 

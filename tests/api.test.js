@@ -1,9 +1,8 @@
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
-const { MongoMemoryReplSet } = require('mongodb-memory-server');
 const app = require('../src/app');
-const { connect, disconnect } = require('../src/db');
+const { connect } = require('../src/db');
 const { releaseExpiredOrders } = require('../src/controllers/orderController');
 const Batch = require('../src/models/Batch');
 const Order = require('../src/models/Order');
@@ -11,16 +10,13 @@ const LedgerEntry = require('../src/models/LedgerEntry');
 const Distributor = require('../src/models/Distributor');
 
 const HOUR = 60 * 60 * 1000;
-let replSet;
 let server;
 let baseUrl;
 let keyCounter = 0;
 
 before(async () => {
-  replSet = await MongoMemoryReplSet.create({
-    replSet: { count: 1, storageEngine: 'wiredTiger' },
-  });
-  await connect(replSet.getUri('test'));
+  // A new database for every run. It is dropped at the end.
+  await connect(`mongodb://127.0.0.1:27017/perishable_test_${Date.now()}`);
   server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -29,8 +25,8 @@ before(async () => {
 
 after(async () => {
   if (server) await new Promise((resolve) => server.close(resolve));
-  await disconnect();
-  if (replSet) await replSet.stop();
+  await mongoose.connection.dropDatabase();
+  await mongoose.disconnect();
 });
 
 beforeEach(async () => {
@@ -218,11 +214,22 @@ test('20 parallel requests with one key create one order', async () => {
 });
 
 test('50 parallel orders never take more than the stock', async () => {
-  const ids = [await addBatch({ grams: 5500 }), await addBatch({ grams: 4500 })];
+  const id = await addBatch({ grams: 10000 });
   const responses = await Promise.all(Array.from({ length: 50 }, () => order()));
   assert.equal(responses.filter((r) => r.status === 201).length, 10);
   assert.equal(responses.filter((r) => r.status === 409).length, 40);
-  for (const id of ids) assert.equal(await remaining(id), 0);
+  assert.equal(await remaining(id), 0);
+  await assertLedgerMatches();
+});
+
+test('parallel orders split across batches never oversell', async () => {
+  await addBatch({ grams: 5500 });
+  await addBatch({ grams: 4500 });
+  const responses = await Promise.all(
+    Array.from({ length: 50 }, () => order({ grams: 1300, allowPartial: true }))
+  );
+  const lines = responses.filter((r) => r.status === 201).flatMap((r) => r.body.lines);
+  assert.equal(lines.reduce((sum, l) => sum + l.grams, 0), 10000);
   await assertLedgerMatches();
 });
 

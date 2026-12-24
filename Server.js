@@ -3,7 +3,6 @@ const app = require('./src/app');
 const { connect } = require('./src/db');
 const { releaseExpiredOrders } = require('./src/controllers/orderController');
 
-// Runs now, and again 5 seconds after each run is finished.
 async function releaseJob() {
   try {
     await releaseExpiredOrders();

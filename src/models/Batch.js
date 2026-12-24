@@ -2,7 +2,11 @@ const mongoose = require('mongoose');
 
 const batchSchema = new mongoose.Schema(
   {
-    product: { type: String, required: true },
+    product: { 
+      type: String,
+       required: true
+       },
+
     grade: { type: String, required: true },
     initialGrams: { type: Number, required: true },
     remainingGrams: { type: Number, required: true, min: 0 },
