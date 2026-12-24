@@ -36,15 +36,13 @@ The race script starts the API inside its own process and uses a new temporary d
 ## Where things are
 
 ```
-Server.js                 connects, starts the API and the release job
-src/app.js                routes and error handling
-src/validation.js         input checks
-src/config.js             products, prices, discounts, times
-src/db.js                 connection and the transaction helper
-src/reservationJob.js     runs the release every 5 seconds
-src/domain/               pure rules: pricing, allocation, delivery date
-src/services/             the database work for batches, orders, reconcile
-src/models/               collections and indexes
+Server.js          starts the API and releases expired orders every 5 seconds
+src/routes.js      all routes in one place
+src/controllers/   the main code: batches, orders, reconcile
+src/models/        MongoDB collections and indexes
+src/config.js      products, prices, tiers
+src/db.js          connection and the transaction function
+scripts/           race test, local MongoDB, sample distributors
 ```
 
 ## How it works
@@ -53,7 +51,7 @@ src/models/               collections and indexes
 
 **Idempotency.** There is a unique index on distributor + key. The response is saved in the same transaction as the stock change, so there can never be an order without its key or a key without its order.
 
-**Expiry.** `reservedUntil` is in the database, not in a timer. The job looks for overdue orders at startup and every 5 seconds, so a restart loses nothing. Confirming too late also returns the stock at once. The order status is part of the update condition, so stock is returned only once.
+**Expiry.** `reservedUntil` is in the database, not in a timer. The job looks for overdue orders at startup and every 5 seconds, so a restart loses nothing. Confirming too late also returns the stock at once. If a confirm and a release touch the same order together, MongoDB lets only one through. The other one runs again, sees the new status and changes nothing, so stock is returned only once.
 
 **Ledger.** `ADDED` and `RELEASED` add stock, `RESERVED` removes it, and `CONFIRMED` does not change it because it already left at `RESERVED`. The model refuses updates and deletes.
 
