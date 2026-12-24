@@ -1,0 +1,24 @@
+{
+  "name": "perishable-stock-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Batch stock, order allocation and reservations for perishable products",
+  "main": "Server.js",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "mongo": "node scripts/mongo.js",
+    "start": "node Server.js",
+    "seed": "node scripts/seed.js",
+    "race": "node scripts/race.js",
+    "test": "node --test \"tests/*.test.js\""
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "mongoose": "^9.13.6"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^12.1.0"
+  }
+}
